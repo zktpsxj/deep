@@ -1,0 +1,117 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local localPlayer = Players.LocalPlayer
+local liveFolder = workspace:WaitForChild("Live")
+local trackedBoxes = {} -- [Model] = { gui = BillboardGui, head = BasePart, label = TextLabel }
+
+local function createBoxGui(): (BillboardGui, TextLabel)
+	local bg = Instance.new("BillboardGui")
+	bg.Name = "HeadBoxGui"
+	bg.Size = UDim2.new(2.2, 0, 2.9, 0)
+	bg.StudsOffset = Vector3.new(0, 0.25, 0)
+	bg.AlwaysOnTop = true
+	bg.MaxDistance = math.huge
+
+	-- 테두리 사각형
+	local frame = Instance.new("Frame")
+	frame.Name = "BoxFrame"
+	frame.Size = UDim2.new(1, 0, 0.74, 0)
+	frame.Position = UDim2.fromScale(0, 0)
+	frame.BackgroundTransparency = 1
+	frame.Parent = bg
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(255, 50, 50)
+	stroke.Thickness = 2
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = frame
+
+	-- 거리 표시 라벨 (하얀색 + 큰 글씨)
+	local distanceLabel = Instance.new("TextLabel")
+	distanceLabel.Name = "DistanceLabel"
+	distanceLabel.Size = UDim2.new(1.8, 0, 0.28, 0)
+	distanceLabel.Position = UDim2.new(-0.4, 0, 0.75, 0)
+	distanceLabel.BackgroundTransparency = 1
+	distanceLabel.Text = "0.0m"
+	distanceLabel.TextColor3 = Color3.fromRGB(255, 255, 255) -- 하얀색
+	distanceLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	distanceLabel.TextStrokeTransparency = 0
+	distanceLabel.Font = Enum.Font.GothamBold
+	distanceLabel.TextScaled = true
+	distanceLabel.Parent = bg
+
+	-- 글자가 너무 작아지지 않도록 최소 크기 제한
+	local textSizeConstraint = Instance.new("UITextSizeConstraint")
+	textSizeConstraint.MinTextSize = 16
+	textSizeConstraint.MaxTextSize = 36
+	textSizeConstraint.Parent = distanceLabel
+
+	return bg, distanceLabel
+end
+
+local function getMyPosition(): Vector3?
+	local char = localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root.Position
+	end
+	local camera = workspace.CurrentCamera
+	if camera then
+		return camera.CFrame.Position
+	end
+	return nil
+end
+
+local function attachHeadBox(model: Model)
+	local head = model:FindFirstChild("Head", true)
+	if not head or not head:IsA("BasePart") then
+		return
+	end
+
+	local existingGui = head:FindFirstChild("HeadBoxGui")
+	if existingGui then
+		existingGui:Destroy()
+	end
+
+	local boxGui, distanceLabel = createBoxGui()
+	boxGui.Adornee = head
+	boxGui.Parent = head
+
+	trackedBoxes[model] = {
+		gui = boxGui,
+		head = head,
+		label = distanceLabel,
+	}
+end
+
+for _, child in ipairs(liveFolder:GetDescendants()) do
+	if child:IsA("Model") and child:FindFirstChild("Head", true) then
+		attachHeadBox(child)
+	end
+end
+
+liveFolder.DescendantAdded:Connect(function(descendant)
+	if descendant:IsA("BasePart") and descendant.Name == "Head" then
+		local model = descendant:FindFirstAncestorOfClass("Model")
+		if model and model:IsDescendantOf(liveFolder) then
+			attachHeadBox(model)
+		end
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	local myPos = getMyPosition()
+	if not myPos then
+		return
+	end
+
+	for model, data in pairs(trackedBoxes) do
+		if model.Parent and data.head and data.head.Parent and data.label and data.label.Parent then
+			local dist = (data.head.Position - myPos).Magnitude
+			data.label.Text = string.format("%.1fm", dist)
+		else
+			trackedBoxes[model] = nil
+		end
+	end
+end)
