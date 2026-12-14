@@ -17,7 +17,6 @@ local function createBoxGui(): (BillboardGui, TextLabel, UIStroke)
 	bg.AlwaysOnTop = true
 	bg.MaxDistance = math.huge
 
-	-- 테두리 사각형
 	local frame = Instance.new("Frame")
 	frame.Name = "BoxFrame"
 	frame.Size = UDim2.new(1, 0, 0.74, 0)
@@ -26,12 +25,12 @@ local function createBoxGui(): (BillboardGui, TextLabel, UIStroke)
 	frame.Parent = bg
 
 	local stroke = Instance.new("UIStroke")
+	stroke.Name = "BoxStroke"
 	stroke.Color = FAR_COLOR
 	stroke.Thickness = 2
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.Parent = frame
 
-	-- 거리 표시 라벨 (하얀색 + 큰 글씨)
 	local distanceLabel = Instance.new("TextLabel")
 	distanceLabel.Name = "DistanceLabel"
 	distanceLabel.Size = UDim2.new(1.8, 0, 0.28, 0)
@@ -55,10 +54,11 @@ end
 
 local function getMyPosition(): Vector3?
 	local char = localPlayer.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head"))
 	if root and root:IsA("BasePart") then
 		return root.Position
 	end
+
 	local camera = workspace.CurrentCamera
 	if camera then
 		return camera.CFrame.Position
@@ -67,6 +67,10 @@ local function getMyPosition(): Vector3?
 end
 
 local function attachHeadBox(model: Model)
+	if not model:IsDescendantOf(liveFolder) then
+		return
+	end
+
 	local head = model:FindFirstChild("Head", true)
 	if not head or not head:IsA("BasePart") then
 		return
@@ -89,16 +93,31 @@ local function attachHeadBox(model: Model)
 	}
 end
 
-for _, child in ipairs(liveFolder:GetDescendants()) do
-	if child:IsA("Model") and child:FindFirstChild("Head", true) then
-		attachHeadBox(child)
+local function scanAndAttach(rootInstance: Instance)
+	if rootInstance:IsA("Model") then
+		attachHeadBox(rootInstance)
+	end
+
+	for _, desc in ipairs(rootInstance:GetDescendants()) do
+		if desc:IsA("Model") then
+			attachHeadBox(desc)
+		elseif desc:IsA("BasePart") and desc.Name == "Head" then
+			local model = desc:FindFirstAncestorOfClass("Model")
+			if model then
+				attachHeadBox(model)
+			end
+		end
 	end
 end
 
+scanAndAttach(liveFolder)
+
 liveFolder.DescendantAdded:Connect(function(descendant)
-	if descendant:IsA("BasePart") and descendant.Name == "Head" then
+	if descendant:IsA("Model") then
+		attachHeadBox(descendant)
+	elseif descendant:IsA("BasePart") and descendant.Name == "Head" then
 		local model = descendant:FindFirstAncestorOfClass("Model")
-		if model and model:IsDescendantOf(liveFolder) then
+		if model then
 			attachHeadBox(model)
 		end
 	end
@@ -111,15 +130,14 @@ RunService.RenderStepped:Connect(function()
 	end
 
 	for model, data in pairs(trackedBoxes) do
-		if model.Parent and data.head and data.head.Parent and data.label and data.label.Parent and data.stroke and data.stroke.Parent then
-			local dist = (data.head.Position - myPos).Magnitude
-			data.label.Text = string.format("%.1fm", dist)
+		local head = data.head
+		local label = data.label
+		local stroke = data.stroke
 
-			if dist <= NEAR_DISTANCE then
-				data.stroke.Color = NEAR_COLOR
-			else
-				data.stroke.Color = FAR_COLOR
-			end
+		if model.Parent and head and head.Parent and label and label.Parent and stroke and stroke.Parent then
+			local dist = (head.Position - myPos).Magnitude
+			label.Text = string.format("%.1fm", dist)
+			stroke.Color = (dist <= NEAR_DISTANCE) and NEAR_COLOR or FAR_COLOR
 		else
 			trackedBoxes[model] = nil
 		end
